@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Генератор ведомости дефектов (ЗиС) — ГОСТ 31937-2024</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="top-bar">
+      <h1>Генератор ведомости дефектов (ЗиС)</h1>
+      <span class="badge">Этап 2 • Кроппер и схемы</span>
+    </header>
+
+    <!-- Памятка по безопасности и правилам фото -->
+    <details class="safety-box">
+      <summary>⚠️ Правила безопасности данных и рекомендации по фото (нажмите, чтобы развернуть)</summary>
+      <div class="safety-content">
+        <ul>
+          <li><strong>Без привязки к объекту:</strong> Обязательно обрезайте в кроппере панорамы цехов, генпланы, шифры проекта, бирки оборудования и таблички с названиями установок.</li>
+          <li><strong>Только фрагмент дефекта:</strong> Выделяйте рамкой только сам узел, балку, трещину или участок кладки.</li>
+          <li><strong>Автоочистка метаданных:</strong> После обрезки фото пересохраняется через Canvas до 1024 px — все GPS-координаты и EXIF-данные телефона удаляются.</li>
+          <li><strong>Локальные привязки:</strong> Оси здания и наименования участков заполняйте только в таблице — они <u>не отправляются</u> в ИИ.</li>
+        </ul>
+      </div>
+    </details>
+
+    <!-- Панель настроек API -->
+    <section class="settings-panel">
+      <div class="input-group">
+        <label for="providerSelect">Провайдер API:</label>
+        <select id="providerSelect">
+          <option value="openrouter">OpenRouter (без VPN, рекомендуется)</option>
+          <option value="gemini">Google Gemini API (нужен VPN)</option>
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="apiKey">API Key:</label>
+        <input type="password" id="apiKey" placeholder="sk-or-v1-... или AIzaSy...">
+      </div>
+      <div class="input-group">
+        <label for="modelSelect">Модель с анализом фото (Vision):</label>
+        <input type="text" id="modelSelect" list="modelsList" placeholder="openrouter/free">
+        <datalist id="modelsList">
+          <option value="openrouter/free">Автовыбор бесплатной модели</option>
+          <option value="qwen/qwen4-35b-a3b">Qwen4 35B A3B (сверхдешёвая Vision)</option>
+          <option value="google/gemini-2.5-flash">Google Gemini 2.5 Flash</option>
+        </datalist>
+      </div>
+      <button id="saveKeyBtn" class="btn secondary">Сохранить настройки</button>
+    </section>
+
+    <!-- Панель загрузки и управления -->
+    <section class="controls-panel">
+      <div class="upload-area">
+        <label for="photoInput" class="btn primary">📷 Загрузить фото (с обрезкой)</label>
+        <input type="file" id="photoInput" accept="image/*" multiple hidden>
+      </div>
+      <div class="action-buttons">
+        <button id="addGroupBtn" class="btn secondary">+ Заголовок участка</button>
+        <button id="addEmptyRowBtn" class="btn secondary">+ Пустая строка</button>
+        <button id="exportDocxBtn" class="btn success">📥 Скачать Word (.docx)</button>
+        <button id="exportJsonBtn" class="btn secondary" title="Сохранить резервную копию на диск">💾 Черновик</button>
+        <label for="importJsonInput" class="btn secondary" title="Загрузить сохранённый черновик">📂 Открыть</label>
+        <input type="file" id="importJsonInput" accept=".json" hidden>
+        <button id="clearTableBtn" class="btn danger">🗑️ Очистить</button>
+      </div>
+    </section>
+
+
+    <div id="statusBar" class="status-bar hidden"></div>
+
+    <!-- Таблица ведомости по форме Приложения В -->
+    <section class="table-wrapper">
+      <div class="report-header">ПРИЛОЖЕНИЕ В. ВЕДОМОСТЬ ДЕФЕКТОВ И ПОВРЕЖДЕНИЙ</div>
+      <table id="defectTable">
+        <thead>
+          <tr>
+            <th class="col-num">№<br>п/п</th>
+            <th class="col-loc">Местоположение</th>
+            <th class="col-img">Схема дефекта</th>
+            <th class="col-desc">Описание дефекта</th>
+            <th class="col-cat"><div class="vertical-header">Категория технического состояния</div></th>
+            <th class="col-cause">Вероятные причины возникновения дефектов</th>
+            <th class="col-rec">Рекомендации по устранению</th>
+            <th class="col-actions no-print">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr class="group-row">
+            <td colspan="7" contenteditable="true">Наименование участка / конструкции (нажмите, чтобы изменить)</td>
+            <td class="no-print"><button class="btn-del" onclick="deleteRow(this)">✕</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО 1: Кроппер (обрезка фото + подсказка ИИ) -->
+  <div id="cropModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="cropModalTitle">Обрезка и обезличивание фото (1 из 1)</h3>
+        <button class="btn-close" id="closeCropBtn">✕</button>
+      </div>
+      <p class="modal-hint">Выделите мышкой (или пальцем) только сам дефект/узел, чтобы скрыть лишний фон объекта.</p>
+      <div class="canvas-container">
+        <canvas id="cropCanvas"></canvas>
+      </div>
+      <div class="modal-controls">
+        <div class="input-group full-width">
+          <label for="aiHintInput">Уточнение для ИИ (необязательно — если нужно акцентировать дефект):</label>
+          <input type="text" id="aiHintInput" placeholder="Например: смещение верхней опоры, трещина в консоли, погнутость раскоса...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="resetCropBtn" class="btn secondary">Сбросить выделение (весь кадр)</button>
+        <button id="skipPhotoBtn" class="btn secondary">Пропустить фото</button>
+        <button id="confirmCropBtn" class="btn primary">✂️ Обрезать и отправить в ИИ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО 2: Мини-рисовалка схем -->
+  <div id="drawModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Эскиз / схема дефекта</h3>
+        <button class="btn-close" id="closeDrawBtn">✕</button>
+      </div>
+      <div class="draw-toolbar">
+        <button type="button" class="btn tool-btn active" data-tool="pen">✏️ Карандаш</button>
+        <button type="button" class="btn tool-btn" data-tool="line">📏 Линия</button>
+        <button type="button" class="btn tool-btn" data-tool="arrow">↗️ Стрелка</button>
+        <button type="button" class="btn tool-btn" data-tool="rect">⬜ Прямоугольник</button>
+        <select id="drawColor">
+          <option value="#000000">Чёрный (конструкция)</option>
+          <option value="#dc2626">Красный (дефект/трещина)</option>
+          <option value="#2563eb">Синий (размер/ось)</option>
+        </select>
+        <button type="button" id="clearDrawBtn" class="btn secondary">Очистить лист</button>
+      </div>
+      <div class="canvas-container">
+        <canvas id="drawCanvas" width="520" height="340"></canvas>
+      </div>
+      <div class="modal-footer">
+        <button id="saveDrawBtn" class="btn primary">💾 Вставить схему в таблицу</button>
+      </div>
+    </div>
+  </div>
+
+   <script>
+    document.write('<scr' + 'ipt src="https://unpkg.com' + '/docx@8.5.0/build/index.umd.js"></scr' + 'ipt>');
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
+
