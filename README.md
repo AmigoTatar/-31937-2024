@@ -125,3 +125,19 @@ Designed with industrial facility confidentiality in mind:
    ```
 2. Open `index.html` in any modern web browser.
 3. Obtain an API key from [OpenRouter](https://openrouter.ai) or [Google AI Studio](https://google.com).
+Используйте код с осторожностью.
+4. Enter your API key in the top settings bar, select a Vision model (e.g., openrouter/free), and click Save Settings.
+
+Workflow
+
+1. Upload & Crop: Click Upload Photos, select one or multiple images, crop the specific defect area, optionally add a short hint, and send to AI.
+2. Review & Edit: Click any cell directly in the table to enter structural axes/elevations, refine AI-generated descriptions, or adjust the technical condition category.
+3. Sketch Mode: Add an empty row and click Draw Sketch to create a diagram directly in the browser.
+4. Export: Click Download Word (.docx) to generate the final document.
+
+Tech Stack & Project Structure
+
+• Frontend: Vanilla JavaScript (ES6+), HTML5 Canvas API, CSS3.
+• Storage: IndexedDB (auto-saving drafts with images), localStorage (API configuration).
+• Document Generation: docx.js (client-side .docx builder).
+text ├── index.html   # UI layout, schedule table, cropper and sketch modals ├── style.css    # UI and GOST print-table styling ├── app.js       # Canvas processing, OpenRouter / Gemini API integration, IndexedDB, and .docx export ├── .gitignore   # Excludes API keys, local drafts, and site photos from Git └── README.md    # Bilingual documentation (RU / EN) 
